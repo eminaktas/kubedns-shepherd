@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	configv1alpha1 "github.com/eminaktas/kubedns-shepherd/api/v1alpha1"
+	"github.com/eminaktas/kubedns-shepherd/internal/metrics"
 )
 
 const DNSClassName = "kubedns-shepherd.io/dns-class-name"
@@ -57,12 +58,18 @@ func (p *PodMutator) Handle(ctx context.Context, req admission.Request) admissio
 	err := p.Decode(req, pod)
 	if err != nil {
 		logger.Error(err, ErrPodDecode.Error())
+		metrics.PodMutations.WithLabelValues("", metrics.ResultDecodeError).Inc()
 		return admission.Allowed(ErrPodDecode.Error())
 	}
 
 	dnsclass, err := p.getDNSClass(ctx, pod)
 	if err != nil {
 		logger.Info(err.Error())
+		result := metrics.ResultLookupError
+		if errors.Is(err, ErrNoDNSClass) {
+			result = metrics.ResultNoMatch
+		}
+		metrics.PodMutations.WithLabelValues("", result).Inc()
 		return admission.Allowed(err.Error())
 	}
 
@@ -70,18 +77,21 @@ func (p *PodMutator) Handle(ctx context.Context, req admission.Request) admissio
 
 	if dnsclass.Status.State != configv1alpha1.StateReady {
 		logger.Info(ErrNotAvailableDNSClass.Error(), "DNSClass", dnsclassName)
+		metrics.PodMutations.WithLabelValues(dnsclassName, metrics.ResultNotReady).Inc()
 		return admission.Allowed(dnsclassName + " " + ErrNotAvailableDNSClass.Error())
 	}
 
 	err = configureDNSForPod(pod, dnsclass)
 	if err != nil {
 		logger.Error(err, ErrDNSConfig.Error(), "DNSClass", dnsclassName)
+		metrics.PodMutations.WithLabelValues(dnsclassName, metrics.ResultConfigError).Inc()
 		return admission.Allowed(dnsclassName + " " + ErrDNSConfig.Error())
 	}
 
 	marshaledPod, err := json.Marshal(pod)
 	if err != nil {
 		logger.Error(err, ErrMarshal.Error())
+		metrics.PodMutations.WithLabelValues(dnsclassName, metrics.ResultMarshalError).Inc()
 		return admission.Allowed(ErrMarshal.Error())
 	}
 
@@ -95,6 +105,7 @@ func (p *PodMutator) Handle(ctx context.Context, req admission.Request) admissio
 	}
 	logger.Info("DNS configuration applied successfully for Pod object.",
 		"DNSClass", dnsclassName, "OwnerKind", ownerKind, "OwnerName", ownerName)
+	metrics.PodMutations.WithLabelValues(dnsclassName, metrics.ResultMutated).Inc()
 
 	return admission.PatchResponseFromRaw(req.Object.Raw, marshaledPod)
 }

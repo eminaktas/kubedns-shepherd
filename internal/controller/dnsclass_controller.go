@@ -45,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	configv1alpha1 "github.com/eminaktas/kubedns-shepherd/api/v1alpha1"
+	"github.com/eminaktas/kubedns-shepherd/internal/metrics"
 )
 
 // Workload used to define objects
@@ -78,6 +79,7 @@ func (r *DNSClassReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			logger.Info("DNSClass not found. Assuming it has been deleted.")
+			metrics.ForgetDNSClass(req.Name)
 			return ctrl.Result{}, nil
 		}
 		logger.Error(err, "Failed to get DNSClass")
@@ -96,6 +98,7 @@ func (r *DNSClassReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		if err := r.updateStatus(ctx, err, statusMessage, dnsclass); err != nil {
 			logger.Error(err, "Failed to update DNSClass status")
 		}
+		metrics.RecordDNSClass(dnsclass.Name, string(dnsclass.Spec.DNSPolicy), dnsclass.Status.State == configv1alpha1.StateReady)
 	}()
 
 	if dnsclass.Spec.DNSPolicy == corev1.DNSNone {
@@ -333,7 +336,7 @@ func (*dnsClassPredicate) Update(e event.UpdateEvent) bool {
 	return e.ObjectNew.GetGeneration() != e.ObjectOld.GetGeneration()
 }
 
-// Delete always returns false for DNSClass deletion events
+// Delete returns true so the reconciler can drop the deleted DNSClass's metrics
 func (*dnsClassPredicate) Delete(e event.DeleteEvent) bool {
-	return false
+	return true
 }

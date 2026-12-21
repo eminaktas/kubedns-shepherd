@@ -1,0 +1,14 @@
+---
+customMetrics:
+  - metric: kubedns_shepherd_pod_mutations_total
+    type: counter
+    expr: sum by (dnsclass, result) (rate(kubedns_shepherd_pod_mutations_total{job=\"$job\", namespace=\"$namespace\"}[5m]))
+    unit: reqps
+  - metric: kubedns_shepherd_dnsclass_ready
+    type: gauge
+    expr: max by (dnsclass) (kubedns_shepherd_dnsclass_ready{job=\"$job\", namespace=\"$namespace\"})
+    unit: none
+  - metric: kubedns_shepherd_dnsclass_info
+    type: gauge
+    expr: count by (dns_policy) (kubedns_shepherd_dnsclass_info{job=\"$job\", namespace=\"$namespace\"})
+    unit: none

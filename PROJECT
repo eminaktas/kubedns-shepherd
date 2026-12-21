@@ -6,6 +6,7 @@ domain: kubedns-shepherd.io
 layout:
 - go.kubebuilder.io/v4
 plugins:
+  grafana.kubebuilder.io/v1-alpha: {}
   helm.kubebuilder.io/v2-alpha:
     manifests: manifests/install.yaml
     output: .

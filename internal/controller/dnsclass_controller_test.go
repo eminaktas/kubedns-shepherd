@@ -37,7 +37,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	configv1alpha1 "github.com/eminaktas/kubedns-shepherd/api/v1alpha1"
+	"github.com/eminaktas/kubedns-shepherd/internal/metrics"
 	"github.com/eminaktas/kubedns-shepherd/test/utils"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	utilptr "k8s.io/utils/ptr"
 )
 
@@ -440,6 +443,43 @@ var _ = Describe("DNSClass Controller", Ordered, func() {
 
 			Expect(result).To(Equal(ctrl.Result{}))
 			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("should report DNSClass readiness and drop it once the DNSClass is deleted", func() {
+			dnsclass := &configv1alpha1.DNSClass{}
+			dnsclass.Name = "metrics-ready"
+			dnsclass.Spec.DNSPolicy = corev1.DNSClusterFirst
+			fakeClient := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithStatusSubresource(&configv1alpha1.DNSClass{}).
+				WithObjects(dnsclass).
+				Build()
+			reconciler := &DNSClassReconciler{
+				Client:        fakeClient,
+				EventRecorder: events.NewFakeRecorder(4),
+			}
+			req := ctrl.Request{NamespacedName: client.ObjectKey{Name: dnsclass.Name}}
+
+			_, err := reconciler.Reconcile(context.Background(), req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(testutil.ToFloat64(metrics.DNSClassReady.WithLabelValues(dnsclass.Name))).To(Equal(1.0))
+			Expect(testutil.ToFloat64(metrics.DNSClassInfo.WithLabelValues(dnsclass.Name, string(corev1.DNSClusterFirst)))).To(Equal(1.0))
+
+			By("replacing the info series when the DNS policy changes")
+			Expect(fakeClient.Get(context.Background(), req.NamespacedName, dnsclass)).To(Succeed())
+			dnsclass.Spec.DNSPolicy = corev1.DNSDefault
+			Expect(fakeClient.Update(context.Background(), dnsclass)).To(Succeed())
+			_, err = reconciler.Reconcile(context.Background(), req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(testutil.ToFloat64(metrics.DNSClassInfo.WithLabelValues(dnsclass.Name, string(corev1.DNSDefault)))).To(Equal(1.0))
+			Expect(metrics.DNSClassInfo.DeleteLabelValues(dnsclass.Name, string(corev1.DNSClusterFirst))).To(BeFalse())
+
+			By("dropping every series once the DNSClass is deleted")
+			Expect(fakeClient.Delete(context.Background(), dnsclass)).To(Succeed())
+			_, err = reconciler.Reconcile(context.Background(), req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(metrics.DNSClassReady.DeleteLabelValues(dnsclass.Name)).To(BeFalse())
+			Expect(metrics.DNSClassInfo.DeletePartialMatch(prometheus.Labels{"dnsclass": dnsclass.Name})).To(BeZero())
 		})
 
 		It("should return a node list error", func() {

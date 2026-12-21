@@ -22,9 +22,11 @@ import (
 	"time"
 
 	configv1alpha1 "github.com/eminaktas/kubedns-shepherd/api/v1alpha1"
+	"github.com/eminaktas/kubedns-shepherd/internal/metrics"
 	"github.com/eminaktas/kubedns-shepherd/test/utils"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -411,10 +413,25 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 				Object: runtime.RawExtension{Raw: []byte("{}")},
 			}}
 
+			marshalErrors := metrics.PodMutations.WithLabelValues(localDNSClass.Name, metrics.ResultMarshalError)
+			before := testutil.ToFloat64(marshalErrors)
+
 			response := podMutator.Handle(context.Background(), request)
 
 			Expect(response.Allowed).To(BeTrue())
 			Expect(response.Result.Message).To(Equal(ErrMarshal.Error()))
+			Expect(testutil.ToFloat64(marshalErrors)).To(Equal(before + 1))
+
+			By("counting a successful mutation once the Pod can be marshaled")
+			localPod.ManagedFields = nil
+			mutated := metrics.PodMutations.WithLabelValues(localDNSClass.Name, metrics.ResultMutated)
+			before = testutil.ToFloat64(mutated)
+
+			response = podMutator.Handle(context.Background(), request)
+
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Patches).NotTo(BeEmpty())
+			Expect(testutil.ToFloat64(mutated)).To(Equal(before + 1))
 		})
 
 		It("should fail at template execute due to missing key", func() {

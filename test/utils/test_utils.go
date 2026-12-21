@@ -25,7 +25,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -125,9 +124,7 @@ func GetDNSClass(ctx context.Context, k8sClient client.Client, dnsclass client.O
 
 func AddNode(ctx context.Context, k8sClient client.Client) error {
 	node := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: NodeName,
-		},
+		Name: NodeName,
 	}
 	err := k8sClient.Create(ctx, node)
 	if err != nil {
@@ -138,9 +135,7 @@ func AddNode(ctx context.Context, k8sClient client.Client) error {
 
 func DeleteNode(ctx context.Context, k8sClient client.Client) error {
 	node := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: NodeName,
-		},
+		Name: NodeName,
 	}
 	err := k8sClient.Delete(ctx, node)
 	if err != nil {

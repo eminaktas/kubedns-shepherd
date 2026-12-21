@@ -30,7 +30,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -101,9 +100,7 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 	// Helper to create Pod
 	createPod := func(podDNSPolicy corev1.DNSPolicy, addOwnerRef, generateName bool) {
 		pod = &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: ns.Name,
-			},
+			Namespace: ns.Name,
 			Spec: corev1.PodSpec{
 				Containers: []corev1.Container{
 					{
@@ -165,9 +162,7 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 		BeforeEach(func() {
 			// Create test namespace before each test.
 			ns = &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					GenerateName: "test-ns-",
-				},
+				GenerateName: "test-ns-",
 			}
 			Expect(k8sClient.Create(ctx, ns)).Should(Succeed())
 		})
@@ -350,17 +345,15 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 			}
 
 			podReq := admission.Request{
-				AdmissionRequest: admissionv1.AdmissionRequest{
-					Kind: metav1.GroupVersionKind{
-						Kind:    "Pod",
-						Version: "v1",
-						Group:   "",
-					},
-					Name:      TestPodStr,
-					Namespace: TestNamespaceStr,
-					Object: runtime.RawExtension{
-						Raw: nil,
-					},
+				Kind: metav1.GroupVersionKind{
+					Kind:    "Pod",
+					Version: "v1",
+					Group:   "",
+				},
+				Name:      TestPodStr,
+				Namespace: TestNamespaceStr,
+				Object: runtime.RawExtension{
+					Raw: nil,
 				},
 			}
 			admissionResponse := podMutator.Handle(context.TODO(), podReq)
@@ -388,7 +381,7 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 			localScheme := runtime.NewScheme()
 			Expect(configv1alpha1.AddToScheme(localScheme)).To(Succeed())
 			localDNSClass := &configv1alpha1.DNSClass{
-				ObjectMeta: metav1.ObjectMeta{Name: "ready-dnsclass"},
+				Name: "ready-dnsclass",
 				Spec: configv1alpha1.DNSClassSpec{
 					DNSPolicy:          corev1.DNSClusterFirst,
 					AllowedDNSPolicies: []corev1.DNSPolicy{corev1.DNSClusterFirst},
@@ -396,22 +389,19 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 				Status: configv1alpha1.DNSClassStatus{State: configv1alpha1.StateReady},
 			}
 			localPod := &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      TestPodStr,
-					Namespace: TestNamespaceStr,
-					ManagedFields: []metav1.ManagedFieldsEntry{{
-						FieldsV1: metav1.NewFieldsV1("{"),
-					}},
-				},
+				Name:      TestPodStr,
+				Namespace: TestNamespaceStr,
+				ManagedFields: []metav1.ManagedFieldsEntry{{
+					FieldsV1: metav1.NewFieldsV1("{"),
+				}},
 				Spec: corev1.PodSpec{DNSPolicy: corev1.DNSClusterFirst},
 			}
 			podMutator := &PodMutator{
 				Client:  fake.NewClientBuilder().WithScheme(localScheme).WithObjects(localDNSClass).Build(),
 				Decoder: staticPodDecoder{pod: localPod},
 			}
-			request := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
-				Object: runtime.RawExtension{Raw: []byte("{}")},
-			}}
+			request := admission.Request{
+				Object: runtime.RawExtension{Raw: []byte("{}")}}
 
 			marshalErrors := metrics.PodMutations.WithLabelValues(localDNSClass.Name, metrics.ResultMarshalError)
 			before := testutil.ToFloat64(marshalErrors)
@@ -452,10 +442,8 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 				},
 			}
 			localPod := &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      TestPodStr,
-					Namespace: TestNamespaceStr,
-				},
+				Name:      TestPodStr,
+				Namespace: TestNamespaceStr,
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{
 						{
@@ -485,10 +473,8 @@ var _ = Describe("Pods Webhook Controller", Ordered, func() {
 				},
 			}
 			localPod := &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      TestPodStr,
-					Namespace: TestNamespaceStr,
-				},
+				Name:      TestPodStr,
+				Namespace: TestNamespaceStr,
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{
 						{

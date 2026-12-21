@@ -438,7 +438,7 @@ var _ = Describe("DNSClass Controller", Ordered, func() {
 			}
 
 			result, err := reconciler.Reconcile(context.Background(), ctrl.Request{
-				NamespacedName: client.ObjectKey{Name: dnsclass.Name},
+				Name: dnsclass.Name,
 			})
 
 			Expect(result).To(Equal(ctrl.Result{}))
@@ -458,7 +458,7 @@ var _ = Describe("DNSClass Controller", Ordered, func() {
 				Client:        fakeClient,
 				EventRecorder: events.NewFakeRecorder(4),
 			}
-			req := ctrl.Request{NamespacedName: client.ObjectKey{Name: dnsclass.Name}}
+			req := ctrl.Request{Name: dnsclass.Name}
 
 			_, err := reconciler.Reconcile(context.Background(), req)
 			Expect(err).NotTo(HaveOccurred())

@@ -25,11 +25,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 
+	configv1alpha1 "github.com/eminaktas/kubedns-shepherd/api/v1alpha1"
 	"github.com/eminaktas/kubedns-shepherd/test/utils"
 )
 
@@ -343,18 +346,182 @@ var _ = Describe("Manager", Ordered, func() {
 		})
 
 		// +kubebuilder:scaffold:e2e-webhooks-checks
+	})
 
-		// TODO: Customize the e2e test suite with scenarios specific to your project.
-		// Consider applying sample/CR(s) and check their status and/or verifying
-		// the reconciliation by using the metrics, i.e.:
-		// metricsOutput, err := getMetricsOutput()
-		// Expect(err).NotTo(HaveOccurred(), "Failed to retrieve logs from curl pod")
-		// Expect(metricsOutput).To(ContainSubstring(
-		//    fmt.Sprintf(`controller_runtime_reconcile_total{controller="%s",result="success"} 1`,
-		//    strings.ToLower(<Kind>),
-		// ))
+	Context("DNSClass", func() {
+		const dnsClassSample = "config/samples/config_v1alpha1_dnsclass.yaml"
+		const dnsClassName = "dnsclass-sample"
+
+		It("should reject invalid DNSClasses", func() {
+			By("applying a DNSClass with an unknown template key")
+			cmd := exec.Command("kubectl", "apply", "-f", "config/samples/config_v1alpha1_dnsclass-invalid.yaml")
+			output, err := utils.Run(cmd)
+			Expect(err).To(HaveOccurred(), "DNSClass with an unknown template key should be rejected")
+			Expect(output).To(ContainSubstring("invalid template key: InvalidKey"))
+
+			By("applying a DNSClass that sets dnsConfig with a non-None dnsPolicy")
+			cmd = exec.Command("kubectl", "apply", "-f", "-")
+			cmd.Stdin = strings.NewReader(`
+apiVersion: config.kubedns-shepherd.io/v1alpha1
+kind: DNSClass
+metadata:
+  name: dnsclass-e2e-invalid-policy
+spec:
+  dnsPolicy: Default
+  dnsConfig:
+    nameservers:
+      - 10.96.0.10
+`)
+			output, err = utils.Run(cmd)
+			Expect(err).To(HaveOccurred(), "DNSClass with dnsConfig and dnsPolicy Default should be rejected")
+			Expect(output).To(ContainSubstring("DNSConfig cannot be set when DNSPolicy is Default"))
+		})
+
+		It("should default and reconcile a valid DNSClass", func() {
+			By("applying a valid DNSClass")
+			cmd := exec.Command("kubectl", "apply", "-f", dnsClassSample)
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred(), "Failed to apply DNSClass")
+
+			By("verifying the defaulting webhook filled in the policies")
+			dc, err := getDNSClass(dnsClassName)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(dc.Spec.DNSPolicy).To(Equal(corev1.DNSNone))
+			Expect(dc.Spec.AllowedDNSPolicies).To(ConsistOf(
+				corev1.DNSClusterFirst, corev1.DNSClusterFirstWithHostNet, corev1.DNSNone))
+
+			By("waiting for the controller to discover cluster fields and mark the DNSClass ready")
+			Eventually(func(g Gomega) {
+				dc, err := getDNSClass(dnsClassName)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(dc.Status.State).To(Equal(configv1alpha1.StateReady))
+				g.Expect(dc.Status.DiscoveredFields).NotTo(BeNil())
+				g.Expect(dc.Status.DiscoveredFields.ClusterDomain).To(Equal("cluster.local"))
+				g.Expect(dc.Status.DiscoveredFields.Nameservers).NotTo(BeEmpty())
+			}).Should(Succeed())
+		})
+
+		It("should mutate the DNS config of pods in allowed namespaces only", func() {
+			By("admitting a pod in the default namespace")
+			// The webhook reads DNSClasses from the manager cache, which may briefly lag behind the status update.
+			Eventually(func(g Gomega) {
+				pod, err := dryRunPod("default")
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(pod.Annotations).To(HaveKeyWithValue("kubedns-shepherd.io/dns-class-name", dnsClassName))
+				g.Expect(pod.Spec.DNSPolicy).To(Equal(corev1.DNSNone))
+				g.Expect(pod.Spec.DNSConfig).NotTo(BeNil())
+				g.Expect(pod.Spec.DNSConfig.Nameservers).To(Equal([]string{"10.96.0.10"}))
+				g.Expect(pod.Spec.DNSConfig.Searches).To(Equal([]string{"svc.cluster.local"}))
+			}).Should(Succeed())
+
+			By("admitting a pod in the disabled kube-system namespace")
+			pod, err := dryRunPod("kube-system")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(pod.Annotations).NotTo(HaveKey("kubedns-shepherd.io/dns-class-name"))
+			Expect(pod.Spec.DNSPolicy).To(Equal(corev1.DNSClusterFirst))
+		})
+
+		It("should stop mutating pods once the DNSClass is deleted", func() {
+			By("deleting the DNSClass")
+			cmd := exec.Command("kubectl", "delete", "-f", dnsClassSample)
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred(), "Failed to delete DNSClass")
+
+			By("admitting a pod in the default namespace")
+			Eventually(func(g Gomega) {
+				pod, err := dryRunPod("default")
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(pod.Annotations).NotTo(HaveKey("kubedns-shepherd.io/dns-class-name"))
+				g.Expect(pod.Spec.DNSPolicy).To(Equal(corev1.DNSClusterFirst))
+			}).Should(Succeed())
+		})
+	})
+
+	Context("Leader election", func() {
+		const deploymentName = "kubedns-shepherd-controller-manager"
+		const leaseName = "kubedns-shepherd.io"
+
+		It("should hand leadership over to another replica when the leader goes away", func() {
+			By("scaling the controller-manager to 2 replicas")
+			cmd := exec.Command("kubectl", "scale", "deployment", deploymentName, "-n", namespace, "--replicas=2")
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred(), "Failed to scale the controller-manager")
+			cmd = exec.Command("kubectl", "rollout", "status", "deployment", deploymentName,
+				"-n", namespace, "--timeout=3m")
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred(), "controller-manager replicas did not become ready")
+
+			By("verifying one of the running replicas holds the lease")
+			var leader string
+			Eventually(func(g Gomega) {
+				leader = leaseHolderPod(g, leaseName)
+				g.Expect(controllerPodNames(g)).To(HaveLen(2))
+				g.Expect(controllerPodNames(g)).To(ContainElement(leader))
+			}).Should(Succeed())
+
+			By("deleting the leader pod")
+			cmd = exec.Command("kubectl", "delete", "pod", leader, "-n", namespace)
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred(), "Failed to delete the leader pod")
+
+			By("verifying another replica took over the lease")
+			Eventually(func(g Gomega) {
+				newLeader := leaseHolderPod(g, leaseName)
+				g.Expect(newLeader).NotTo(Equal(leader))
+				g.Expect(controllerPodNames(g)).To(ContainElement(newLeader))
+				controllerPodName = newLeader
+			}).Should(Succeed())
+		})
 	})
 })
+
+// getDNSClass returns the named DNSClass from the cluster.
+func getDNSClass(name string) (*configv1alpha1.DNSClass, error) {
+	output, err := utils.Run(exec.Command("kubectl", "get", "dnsclass", name, "-o", "json"))
+	if err != nil {
+		return nil, err
+	}
+	dc := &configv1alpha1.DNSClass{}
+	return dc, json.Unmarshal([]byte(output), dc)
+}
+
+// dryRunPod submits a pod with server-side dry-run so it passes through the admission webhooks
+// without being persisted, and returns the pod as admitted.
+func dryRunPod(ns string) (*corev1.Pod, error) {
+	output, err := utils.Run(exec.Command("kubectl", "run", "e2e-dns-check", "-n", ns,
+		"--image=registry.k8s.io/pause:3.10", "--restart=Never", "--dry-run=server", "-o", "json"))
+	if err != nil {
+		return nil, err
+	}
+	pod := &corev1.Pod{}
+	return pod, json.Unmarshal([]byte(output), pod)
+}
+
+// controllerPodNames returns the names of the controller-manager pods that are not being deleted.
+func controllerPodNames(g Gomega) []string {
+	cmd := exec.Command("kubectl", "get", "pods", "-l", "control-plane=controller-manager",
+		"-n", namespace,
+		"-o", "go-template={{ range .items }}"+
+			"{{ if not .metadata.deletionTimestamp }}"+
+			"{{ .metadata.name }}"+
+			"{{ \"\\n\" }}{{ end }}{{ end }}",
+	)
+	output, err := utils.Run(cmd)
+	g.Expect(err).NotTo(HaveOccurred(), "Failed to list controller-manager pods")
+	return utils.GetNonEmptyLines(output)
+}
+
+// leaseHolderPod returns the pod name holding the leader election lease.
+// controller-runtime sets the holder identity to "<hostname>_<uuid>" and the hostname is the pod name.
+func leaseHolderPod(g Gomega, leaseName string) string {
+	cmd := exec.Command("kubectl", "get", "lease", leaseName, "-n", namespace,
+		"-o", "jsonpath={.spec.holderIdentity}")
+	output, err := utils.Run(cmd)
+	g.Expect(err).NotTo(HaveOccurred(), "Failed to get the leader election lease")
+	holder, _, found := strings.Cut(output, "_")
+	g.Expect(found).To(BeTrue(), "unexpected lease holder identity %q", output)
+	return holder
+}
 
 // serviceAccountToken returns a token for the specified service account in the given namespace.
 // It uses the Kubernetes TokenRequest API to generate a token by directly sending a request

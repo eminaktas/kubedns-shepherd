@@ -4,6 +4,23 @@ entries:
   - annotations:
       kubebuilder.io/generated-by: kubebuilder
     apiVersion: v2
+    appVersion: v0.4.6
+    created: "2026-12-22T09:31:15.318743728Z"
+    description: 'A Kubernetes controller that manages the DNS configuration of workloads,
+      ensuring efficient and reliable way to configure DNS within your Kubernetes
+      cluster. '
+    digest: fa2fa968245778d301a7e83c09a1b25dbfe61fb83d68347fdb30affb54ac4918
+    keywords:
+    - kubernetes
+    - operator
+    name: kubedns-shepherd
+    type: application
+    urls:
+    - https://eminaktas.github.io/kubedns-shepherd/kubedns-shepherd-0.4.6.tgz
+    version: 0.4.6
+  - annotations:
+      kubebuilder.io/generated-by: kubebuilder
+    apiVersion: v2
     appVersion: v0.4.5
     created: "2026-12-21T15:03:54.540044257Z"
     description: 'A Kubernetes controller that manages the DNS configuration of workloads,
@@ -299,4 +316,4 @@ entries:
     urls:
     - https://eminaktas.github.io/kubedns-shepherd/kubedns-shepherd-0.1.4.tgz
     version: 0.1.4
-generated: "2026-12-21T15:03:54.538290295Z"
+generated: "2026-12-22T09:31:15.318003094Z"

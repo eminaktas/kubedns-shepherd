@@ -57,6 +57,7 @@ jobs:
 
           echo "Previous tag selected: $previous_tag"
           echo "PREVIOUS_TAG=$previous_tag" >> "$GITHUB_ENV"
+          echo "CHART_VERSION=${current_tag#v}" >> "$GITHUB_ENV"
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
@@ -73,3 +74,5 @@ jobs:
         with:
           charts_dir: .
           token: ${{ secrets.GITHUB_TOKEN }}
+          chart_version: ${{ env.CHART_VERSION }}
+          app_version: ${{ github.ref_name }}

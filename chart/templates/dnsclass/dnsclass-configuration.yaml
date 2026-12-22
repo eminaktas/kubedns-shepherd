@@ -11,19 +11,17 @@ metadata:
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-weight: "2"
   name: {{ include "kubedns-shepherd.resourceName" (dict "suffix" "dnsclass-config" "context" $) }}
+{{- /* Collect only set fields: server-side apply rejects `null` for typed CRD fields */}}
+{{- $d := .Values.dnsclass }}
+{{- $spec := dict }}
+{{- range $k := list "allowedNamespaces" "disabledNamespaces" "allowedDNSPolicies" "dnsPolicy" }}
+{{- with get $d $k }}{{- $_ := set $spec $k . }}{{- end }}
+{{- end }}
+{{- $dnsConfig := dict }}
+{{- range $k := list "nameservers" "searches" "options" }}
+{{- with get ($d.dnsConfig | default dict) $k }}{{- $_ := set $dnsConfig $k . }}{{- end }}
+{{- end }}
+{{- with $dnsConfig }}{{- $_ := set $spec "dnsConfig" . }}{{- end }}
 spec:
-  allowedNamespaces:
-    {{- toYaml .Values.dnsclass.allowedNamespaces | nindent 4 }}
-  disabledNamespaces:
-    {{- toYaml .Values.dnsclass.disabledNamespaces | nindent 4 }}
-  allowedDNSPolicies:
-    {{- toYaml .Values.dnsclass.allowedDNSPolicies | nindent 4 }}
-  dnsPolicy: {{ .Values.dnsclass.dnsPolicy }}
-  dnsConfig:
-    nameservers:
-      {{- toYaml .Values.dnsclass.dnsConfig.nameservers | nindent 6 }}
-    searches:
-      {{- toYaml .Values.dnsclass.dnsConfig.searches | nindent 6 }}
-    options:
-      {{- toYaml .Values.dnsclass.dnsConfig.options | nindent 6 }}
+  {{- toYaml $spec | nindent 2 }}
 {{- end }}

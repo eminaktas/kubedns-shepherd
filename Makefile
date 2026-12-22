@@ -420,6 +420,17 @@ helm-deploy: install-helm ## Deploy manager to the K8s cluster via Helm. Specify
 		--timeout 5m \
 		$(HELM_EXTRA_ARGS)
 
+## helm-unittest plugin version used by helm-test
+HELM_UNITTEST_VERSION ?= v1.3.0
+
+.PHONY: helm-test
+helm-test: install-helm ## Lint the chart and run its unit tests (chart/tests) without a cluster.
+	@$(HELM) plugin list | grep -q '^unittest' || \
+		$(HELM) plugin install https://github.com/helm-unittest/helm-unittest --version $(HELM_UNITTEST_VERSION) --verify=false
+	$(HELM) lint $(HELM_CHART_DIR)
+	$(HELM) lint $(HELM_CHART_DIR) --set dnsclass.enable=true
+	$(HELM) unittest $(HELM_CHART_DIR)
+
 .PHONY: helm-uninstall
 helm-uninstall: ## Uninstall the Helm release from the K8s cluster.
 	$(HELM) uninstall $(HELM_RELEASE) --namespace $(HELM_NAMESPACE)

@@ -25,3 +25,6 @@
 
 # Helm chart artifacts
 chart/*.tgz
+
+# Chart unit tests (helm-unittest)
+tests/

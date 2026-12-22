@@ -11,6 +11,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  unit-test:
+    name: Lint and unit test chart
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint and unit test chart
+        run: make helm-test
+
   test-e2e:
     name: Run on Ubuntu
     runs-on: ubuntu-latest

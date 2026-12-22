@@ -1,0 +1,92 @@
+suite: dnsclass configuration
+templates:
+  - templates/dnsclass/dnsclass-configuration.yaml
+tests:
+  - it: renders nothing when disabled
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a DNSClass post-install/post-upgrade hook when enabled
+    set:
+      dnsclass.enable: true
+    asserts:
+      - isKind:
+          of: DNSClass
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+
+  # The CRD types these lists as arrays; a rendered `null` is rejected by
+  # server-side apply (Helm 4 default), so unset lists must be omitted.
+  - it: omits nameservers when unset (default values)
+    set:
+      dnsclass.enable: true
+    asserts:
+      - notExists:
+          path: spec.dnsConfig.nameservers
+      - isNotNullOrEmpty:
+          path: spec.dnsConfig.searches
+      - isNotNullOrEmpty:
+          path: spec.dnsConfig.options
+
+  - it: omits every optional list when set to null
+    set:
+      dnsclass.enable: true
+      dnsclass.allowedNamespaces: null
+      dnsclass.disabledNamespaces: null
+      dnsclass.allowedDNSPolicies: null
+      dnsclass.dnsConfig.searches: null
+      dnsclass.dnsConfig.options: null
+    asserts:
+      - notExists:
+          path: spec.allowedNamespaces
+      - notExists:
+          path: spec.disabledNamespaces
+      - notExists:
+          path: spec.allowedDNSPolicies
+      - notExists:
+          path: spec.dnsConfig.nameservers
+      - notExists:
+          path: spec.dnsConfig.searches
+      - notExists:
+          path: spec.dnsConfig.options
+      - notExists:
+          path: spec.dnsConfig
+      - equal:
+          path: spec.dnsPolicy
+          value: None
+
+  - it: renders an empty spec object when every field is null
+    set:
+      dnsclass.enable: true
+      dnsclass.allowedNamespaces: null
+      dnsclass.disabledNamespaces: null
+      dnsclass.allowedDNSPolicies: null
+      dnsclass.dnsPolicy: null
+      dnsclass.dnsConfig: null
+    asserts:
+      - isNotNull:
+          path: spec
+      - equal:
+          path: spec
+          value: {}
+
+  - it: renders nameservers when set
+    set:
+      dnsclass.enable: true
+      dnsclass.dnsConfig.nameservers:
+        - 10.96.0.10
+    asserts:
+      - equal:
+          path: spec.dnsConfig.nameservers
+          value:
+            - 10.96.0.10
+
+  - it: keeps template placeholders in searches verbatim
+    set:
+      dnsclass.enable: true
+    asserts:
+      - contains:
+          path: spec.dnsConfig.searches
+          content: "{{ .podNamespace }}.svc.{{ .clusterDomain }}"

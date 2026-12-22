@@ -1,79 +1,82 @@
 # Development Guide
 
-To run the application against a cluster, you need to have a cluster in your local environment. You can either have access to your local environment or use Minikube or KinD in a Docker environment and use a Docker container for development, such as [VSCode's Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) feature.
+## Prerequisites
 
-If you set up the environment, the cluster should have Cert Manager installed to auto-generate certificates, which is required to test the webhook.
+- Go (version in `go.mod`)
+- Docker
+- [Kind](https://kind.sigs.k8s.io/)
+- kubectl
 
-## Setting up the Environment
+The repository ships a [Dev Container](https://code.visualstudio.com/docs/devcontainers/containers) in `.devcontainer/` with all of these tools and Docker-in-Docker preinstalled.
 
-TODO: This documention needs to be updated with latest version upgrade.
+Other tools (controller-gen, kustomize, envtest, golangci-lint, helm) are downloaded into `./bin` by `make` on first use.
 
-1. In `config/default/kustomization.yaml`, make the following change:
+## Code Generation
 
-    ```yaml
-    # [WEBHOOK] To enable webhook, uncomment all the sections with [WEBHOOK] prefix including the one in
-    # crd/kustomization.yaml
-    # - path: manager_webhook_patch.yaml
-    # For local testing, use below and disable above patch
-    - path: manager_local_webhook_patch.yaml
-    ```
-
-2. In `config/webkhook/kustomization.yaml`, Comment out the following section:
-
-    ```yaml
-    # For local testing, disable here
-    # configurations:
-    # - kustomizeconfig.yaml
-    ```
-
-## Create resource in your test cluster
-
-Create required resources in cluster
+After editing `api/**/*_types.go` or kubebuilder markers:
 
 ```sh
-make deploy
+make manifests  # CRDs, RBAC and webhook configurations
+make generate   # DeepCopy methods
 ```
 
-## Downloading Certificates
-
-Run the following command to download the generated certificates for the webhook to your project folder:
+## Lint and Unit Tests
 
 ```sh
-make download-secrets
+make lint       # or: make lint-fix
+make test       # envtest: real kube-apiserver and etcd, no cluster needed
+make helm-test  # lint the chart and run its unit tests
 ```
 
-## .devcontainer Configuration
+## Running in a Local Cluster
 
-Here is an example configuration for .devcontainer:
+The pod mutating webhook is the core of the project, so it is tested in-cluster. cert-manager issues the webhook certificates.
 
-```json
-{
-    "name": "kubedns-shepherd",
-    "image": "mcr.microsoft.com/devcontainers/go:dev-1.27-bookworm",
-    "mounts": [
-        "source=${localWorkspaceFolder}/tmp/k8s-webhook-server,target=/tmp/k8s-webhook-server,type=bind",
-        "source=${localEnv:HOME}${localEnv:USERPROFILE}/.kube/minikube-config,target=/home/vscode/.kube/config,readonly,type=bind"
-    ],
-    "runArgs": [
-        "--network=minikube"
-    ]
-}
+1. Create a Kind cluster and install cert-manager:
+
+    ```sh
+    kind create cluster
+    kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
+    kubectl wait -n cert-manager --for=condition=Available deployment --all --timeout=300s
+    ```
+
+2. Build the image and load it into Kind:
+
+    ```sh
+    export IMG=kubedns-shepherd:dev
+    make docker-build IMG=$IMG
+    kind load docker-image $IMG
+    ```
+
+3. Deploy with Kustomize or Helm:
+
+    ```sh
+    make deploy IMG=$IMG        # Kustomize (config/default)
+    # or
+    make helm-deploy IMG=$IMG   # Helm (chart/)
+    ```
+
+4. Apply a sample DNSClass and check the logs:
+
+    ```sh
+    kubectl apply -f config/samples/config_v1alpha1_dnsclass.yaml
+    kubectl logs -n kubedns-shepherd-system deployment/kubedns-shepherd-controller-manager -c manager -f
+    ```
+
+After a code change, repeat step 2 and restart the deployment:
+
+```sh
+kubectl rollout restart -n kubedns-shepherd-system deployment/kubedns-shepherd-controller-manager
 ```
 
-This configuration binds two different paths and sets the network to make sure they are correct.
+Clean up with `make undeploy` (or `make helm-uninstall`) and `kind delete cluster`.
 
-## Development Commands
+## End-to-End Tests
 
-- To generate code containing `DeepCopy`, `DeepCopyInto`, and `DeepCopyObject` method implementations, or `WebhookConfiguration`, `ClusterRole`, and `CustomResourceDefinition` objects, use:
+```sh
+make test-e2e
+```
 
-    ```sh
-    make generate
-    ```
-
-- To generate manifests, use:
-
-    ```sh
-    make manifest
-    ```
+This creates a dedicated Kind cluster (`kubedns-shepherd-test-e2e`), installs cert-manager if missing, runs the suite in `test/e2e/` and deletes the cluster afterwards. Never point it at a real cluster.
 
 *NOTE*: Run `make help` for more information on all potential `make` targets

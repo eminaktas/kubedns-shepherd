@@ -92,14 +92,6 @@ all: build
 help: ## Display this help.
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 
-##@ Customization
-
-.PHONY: download-secrets
-download-secrets: ## Downloads the webhook key and cert to local env for local testing
-	mkdir -p ./tmp && \
-	$(KUBECTL) get secret webhook-server-cert -o=jsonpath='{.data.tls\.crt}' | base64 -d > ./tmp/k8s-webhook-server/serving-certs/tls.crt && \
-	$(KUBECTL) get secret webhook-server-cert -o=jsonpath='{.data.tls\.key}' | base64 -d > ./tmp/k8s-webhook-server/serving-certs/tls.key
-
 ##@ Development
 
 .PHONY: manifests
